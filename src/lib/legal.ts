@@ -72,8 +72,8 @@ We do not use your Input or Output to train or improve our underlying AI models,
     },
     {
       title: "8. Your Privacy Rights",
-      body: `8.1 California Residents. If you are a California resident, you may have rights under the California Consumer Privacy Act (CCPA), as amended, including the right to know what personal information we collect, request deletion or correction of your personal information, and opt out of the "sale" or "sharing" of personal information (we do not sell personal information). You will not be discriminated against for exercising these rights. To exercise these rights, contact us at info@aireastudio.ai.
-8.2 EEA/UK Residents. If you are located in the EEA or UK, you may have rights under the GDPR or UK GDPR, including the right to access, correct, delete, or port your personal information, restrict or object to certain processing, and lodge a complaint with your local data protection authority. To exercise these rights, contact us at [privacy@aireastudio.ai].
+      body: `8.1 California Residents. If you are a California resident, you may have rights under the California Consumer Privacy Act (CCPA), as amended, including the right to know what personal information we collect, request deletion or correction of your personal information, and opt out of the "sale" or "sharing" of personal information (we do not sell personal information). You will not be discriminated against for exercising these rights. To exercise these rights, contact us at info@aireastudio.ai and put "Privacy" in the subject line.
+8.2 EEA/UK Residents. If you are located in the EEA or UK, you may have rights under the GDPR or UK GDPR, including the right to access, correct, delete, or port your personal information, restrict or object to certain processing, and lodge a complaint with your local data protection authority. To exercise these rights, contact us at info@aireastudio.ai and put "Privacy" in the subject line.
 8.3 Verification. We may need to verify your identity before fulfilling a rights request.`,
     },
     {
