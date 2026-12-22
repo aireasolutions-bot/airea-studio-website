@@ -4,8 +4,12 @@
 // every route change. No redeploy needed: toggling a tag in the admin is live
 // on the next page load.
 //
+// Nothing loads without the visitor's consent (src/lib/consent.ts), and only the
+// kinds of tag they allowed.
+//
 // Never runs on /admin, in draft previews / the edit canvas, or on localhost
 // (add ?tracktest=1 to test locally).
+import { currentConsent, defaultConsent, onConsentChange, savedConsent, type Consent } from "./consent";
 
 type ActiveTag = {
   id: string;
@@ -167,32 +171,100 @@ function watchSpaNavigation() {
   window.addEventListener("popstate", onNav);
 }
 
-export async function initTracking() {
-  if (typeof window === "undefined") return;
-  const params = new URLSearchParams(window.location.search);
-  if (window.location.pathname.startsWith("/admin")) return;
-  if (params.get("preview") === "1" || params.get("edit") === "1") return;
-  const isLocal = ["localhost", "127.0.0.1"].includes(window.location.hostname);
-  if (isLocal && params.get("tracktest") !== "1") return;
+/* ---------------- consent ---------------- */
 
+// Tags that only count visits. Everything else is for advertising.
+const ANALYTICS_ONLY = ["ga4", "clarity", "hotjar"];
+
+function isAllowed(provider: string, c: Consent): boolean {
+  // GTM can hold anything: it loads with either kind, restricted below.
+  if (provider === "gtm") return c.analytics || c.marketing;
+  // Pasted HTML could do anything, so it waits for both.
+  if (provider === "custom") return c.analytics && c.marketing;
+  return ANALYTICS_ONLY.includes(provider) ? c.analytics : c.marketing;
+}
+
+// Google's own tags read permissions from the data layer: the regional default
+// first, then the visitor's answer if there is one.
+function tellGoogle(consent: Consent) {
+  window.dataLayer = window.dataLayer || [];
+  const command = function () {
+    // eslint-disable-next-line prefer-rest-params
+    window.dataLayer!.push(arguments);
+  } as (...args: unknown[]) => void;
+  const permissions = (c: Consent) => {
+    const ads = c.marketing ? "granted" : "denied";
+    return { analytics_storage: c.analytics ? "granted" : "denied", ad_storage: ads, ad_user_data: ads, ad_personalization: ads };
+  };
+  command("consent", "default", permissions(defaultConsent()));
+  const saved = savedConsent();
+  if (saved) command("consent", "update", permissions(saved));
+  // The Meta pixels and ad scripts inside our GTM container ignore those
+  // permissions, so without marketing consent they're blocked by type.
+  if (!consent.marketing) {
+    window.dataLayer.push({ "gtm.blocklist": ["html", "img", "awct", "sp", "gclidw", "flc", "fls"] });
+  }
+}
+
+// First-party cookies the tags leave behind. Cleared at start-up, not when the
+// visitor says no: Google's tags write theirs again as the page closes.
+const LEFTOVERS: Record<keyof Consent, RegExp> = {
+  analytics: /^(_ga|_gid|_gat|_clck|_clsk|_hj)/,
+  marketing: /^(_fbp|_fbc|_gcl|_gac|_ttp|_tt_|_pin|_scid|_sctr|_tw|li_|airea_attribution)/,
+};
+
+function clearCookies(allowed: Consent) {
+  const names = document.cookie.split("; ").map((c) => c.split("=")[0]);
+  for (const kind of ["analytics", "marketing"] as const) {
+    if (allowed[kind]) continue;
+    for (const name of names.filter((n) => LEFTOVERS[kind].test(n))) {
+      for (const domain of ["", "; Domain=.aireastudio.ai"]) document.cookie = `${name}=; Path=/; Max-Age=0${domain}`;
+    }
+  }
+}
+
+/* ---------------- start-up ---------------- */
+
+let tagsReady = false;
+const waiting: (() => void)[] = [];
+
+/** Run now if the tags are on the page, otherwise once they are — which is never
+ * if the visitor doesn't allow them. */
+export function whenTagsReady(fn: () => void) {
+  if (tagsReady) fn();
+  else waiting.push(fn);
+}
+
+async function fetchTags(): Promise<ActiveTag[]> {
   const url = import.meta.env.VITE_SUPABASE_URL;
   const anon = import.meta.env.VITE_SUPABASE_ANON_KEY;
-  if (!url || !anon) return;
-
-  let tags: ActiveTag[] = [];
+  if (!url || !anon) return [];
   try {
     const res = await fetch(`${url}/rest/v1/active_tracking_tags?select=*`, {
       headers: { apikey: anon, Authorization: `Bearer ${anon}` },
     });
-    if (!res.ok) return;
-    tags = await res.json();
+    const tags = res.ok ? await res.json() : [];
+    return Array.isArray(tags) ? tags : [];
   } catch {
-    return;
+    return [];
   }
-  if (!Array.isArray(tags) || tags.length === 0) return;
+}
+
+// The consent the tags on this page were started with; null = none running.
+let runningWith: Consent | null = null;
+
+async function startTags() {
+  const consent = currentConsent();
+  clearCookies(consent);
+  if (!consent.analytics && !consent.marketing) return;
+  runningWith = consent;
+
+  const tags = await fetchTags();
+  if (tags.length === 0) return;
+  tellGoogle(consent);
 
   for (const tag of tags) {
-    if (loaded.has(tag.id)) continue;
+    if (loaded.has(tag.id) || !isAllowed(tag.provider, consent)) continue;
     loaded.add(tag.id);
     try {
       if (tag.provider === "custom") {
@@ -207,5 +279,30 @@ export async function initTracking() {
     }
   }
 
+  tagsReady = true;
+  waiting.splice(0).forEach((fn) => fn());
+}
+
+function onChoice() {
+  const now = currentConsent();
+  if (!runningWith) {
+    startTags();
+    return;
+  }
+  if (now.analytics === runningWith.analytics && now.marketing === runningWith.marketing) return;
+  // Scripts can't be unloaded, so a changed choice takes effect on a clean page.
+  window.location.reload();
+}
+
+export function initTracking() {
+  if (typeof window === "undefined") return;
+  const params = new URLSearchParams(window.location.search);
+  if (window.location.pathname.startsWith("/admin")) return;
+  if (params.get("preview") === "1" || params.get("edit") === "1") return;
+  const isLocal = ["localhost", "127.0.0.1"].includes(window.location.hostname);
+  if (isLocal && params.get("tracktest") !== "1") return;
+
+  startTags();
+  onConsentChange(onChoice);
   watchSpaNavigation();
 }

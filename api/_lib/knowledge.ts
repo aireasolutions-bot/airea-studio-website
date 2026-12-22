@@ -196,7 +196,11 @@ Layout: max widths \`max-w-wrap\` (1180px) / \`max-w-wide\` (1320px). Sections a
 Voice: confident, modern, benefit-led, lightly playful. The robot mascot (\`RobotHead\`) is "AIREA". Never invent competitor names or fake testimonials/logos.
 
 # Tracking & analytics
-Pixels/analytics are NOT code: they live in the \`tracking_tags\` table, managed in the admin's Tracking page (or its Tracking Wizard agent) and injected at runtime by \`src/lib/tracking.ts\` (which also reports SPA page-views). If asked to "add a pixel/analytics", point the team to the Tracking page or Wizard instead of editing code — only wire code-level custom events (e.g. a specific button click firing a conversion) directly, using window.gtag/fbq if present.
+Pixels/analytics are NOT code: they live in the \`tracking_tags\` table, managed in the admin's Tracking page (or its Tracking Wizard agent) and injected at runtime by \`src/lib/tracking.ts\` (which also reports SPA page-views). If asked to "add a pixel/analytics", point the team to the Tracking page or Wizard instead of editing code — only wire code-level custom events (e.g. a specific button click firing a conversion) directly, by calling \`track()\` in \`src/lib/analytics.ts\`.
+Nothing that tracks visitors may load before their cookie choice allows it. \`src/lib/tracking.ts\` enforces that with \`src/lib/consent.ts\` (US: on until they opt out; everywhere else: off until they accept), and \`src/components/CookieConsent.tsx\` is the banner. So never add a tracking script or pixel anywhere else, and never make "Reject all" smaller, fainter or harder to reach than "Accept all".
+
+# Legal pages
+The Privacy Policy and Terms text lives in \`src/lib/legal.ts\`, not in the page files: \`middleware.ts\` puts the same text in the initial HTML, because app reviewers (Pinterest, Meta, TikTok) read those pages without running JavaScript. Change wording there and both stay in sync. Only use legal wording the user gave you or approved.
 
 # Hard rules (guardrails)
 - NEVER read, edit, print, or reference secrets: \`.env*\`, \`CREDENTIALS.local.md\`, anything with keys/tokens. Refuse if asked.

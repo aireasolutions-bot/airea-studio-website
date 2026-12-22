@@ -1,5 +1,7 @@
 import { next } from "@vercel/edge";
 import { PAGE_SEO, SITE_URL, SITE_NAME, OG_IMAGE, DEFAULT_TITLE, DEFAULT_DESCRIPTION } from "./src/lib/seo";
+import { LEGAL_DOCS, type LegalDoc } from "./src/lib/legal";
+import { OPT_OUT_COUNTRIES, REGION_COOKIE, renewedConsent, sharedDomain } from "./src/lib/consent";
 
 /* ─── Link previews for a client-rendered SPA ──────────────────────────────
  * Social scrapers (Slack, LinkedIn, iMessage, WhatsApp…) and most AI crawlers
@@ -12,7 +14,9 @@ import { PAGE_SEO, SITE_URL, SITE_NAME, OG_IMAGE, DEFAULT_TITLE, DEFAULT_DESCRIP
  * crawler sees precisely what a browser sees once React hydrates. This is
  * Google's documented "dynamic rendering" pattern.
  *
- * Humans are never touched — they fall straight through to the normal SPA.
+ * Visitors fall straight through to the normal SPA, with one exception: the
+ * legal pages carry their full text for everyone. App reviewers check those
+ * URLs with user agents we can't list, so there's nothing to detect.
  * Every failure path also falls through: a preview is never worth an outage.
  */
 
@@ -88,6 +92,45 @@ function mdHtml(md: string): string {
 
 const answerPlain = (md: string, max: number) =>
   trim(md.replace(/!\[[^\]]*\]\s*\([^)]*\)/g, "").replace(/\[([^\]]+)\]\s*\([^)]*\)/g, "$1").replace(/[#>*`_-]+/g, " "), max);
+
+/** A legal page as static HTML. Same markup as src/pages/PrivacyPolicy.tsx and
+ * TermsOfService.tsx, so nothing jumps when the app takes over. Text edited in
+ * the admin wins; if the database can't be reached, the text in code is used. */
+async function legalHtml(doc: LegalDoc): Promise<string> {
+  const rows = await sb<{ key: string; value: unknown }>(`published_content?key=like.${doc.prefix}.*&select=key,value`);
+  const live = new Map(rows.map((r) => [r.key, String(r.value ?? "")]));
+  const text = (key: string, fallback: string) => esc(live.get(key) ?? fallback);
+  const eyebrow = text(`${doc.prefix}.eyebrow`, "Legal").trim();
+  const sections = doc.sections
+    .map(
+      (s, i) =>
+        `<article class="px-6 py-7 md:px-8 md:py-8">` +
+        `<h2 class="font-display text-[clamp(24px,3vw,34px)] leading-tight tracking-[-0.01em] text-ink">${text(`${doc.prefix}.section${i}.title`, s.title)}</h2>` +
+        `<p class="mt-3 whitespace-pre-line text-[15px] leading-relaxed text-ink-2">${text(`${doc.prefix}.section${i}.body`, s.body)}</p>` +
+        `</article>`
+    )
+    .join("\n");
+  const others = Object.entries(LEGAL_DOCS)
+    .filter(([, d]) => d !== doc)
+    .map(([path, d]) => ` · <a href="${path}">${esc(d.title)}</a>`)
+    .join("");
+  return (
+    `<main><section class="relative overflow-hidden pb-24 pt-32 md:pt-40"><div class="wrap">` +
+    `<div class="mx-auto max-w-3xl text-center">` +
+    `<div class="flex justify-center">` +
+    (eyebrow &&
+      `<span class="inline-flex items-center gap-2 rounded-full border border-line-2 bg-white/70 px-3.5 py-1.5 text-[12.5px] font-medium text-ink-2"><span class="h-1.5 w-1.5 rounded-full bg-blue"></span>${eyebrow}</span>`) +
+    `</div>` +
+    `<h1 class="mt-6 font-display text-[clamp(40px,6vw,72px)] leading-[1.02] tracking-[-0.02em] text-ink">${text(`${doc.prefix}.title`, doc.title)}</h1>` +
+    `<p class="mt-5 font-mono text-[12px] uppercase tracking-wider text-ink-3">${text(`${doc.prefix}.updated`, doc.updated)}</p>` +
+    `</div>` +
+    `<div class="mx-auto mt-14 max-w-3xl overflow-hidden rounded-3xl border border-line bg-white shadow-soft">` +
+    `<div class="border-b border-line bg-paper px-6 py-6 md:px-8"><p class="text-[15px] leading-relaxed text-ink-2">${text(doc.introKey, doc.intro)}</p></div>` +
+    `<div class="divide-y divide-line">${sections}</div></div>` +
+    `<p class="mt-10 text-center text-[14px] text-ink-2"><a href="/">${SITE_NAME}</a>${others}</p>` +
+    `</div></section></main>`
+  );
+}
 
 const crumbLd = (trail: { name: string; path: string }[]) => ({
   "@context": "https://schema.org",
@@ -204,9 +247,14 @@ async function resolveMeta(pathname: string): Promise<Meta> {
     image: OG_IMAGE,
     type: "website",
   };
-  const [ov] = await sb<Record<string, string | boolean | null>>(
-    `seo_meta?path=eq.${encodeURIComponent(pathname)}&select=title,description,og_image,canonical,noindex&limit=1`
-  );
+  const legal = LEGAL_DOCS[pathname];
+  const [[ov], bodyHtml] = await Promise.all([
+    sb<Record<string, string | boolean | null>>(
+      `seo_meta?path=eq.${encodeURIComponent(pathname)}&select=title,description,og_image,canonical,noindex&limit=1`
+    ),
+    legal ? legalHtml(legal) : undefined,
+  ]);
+  meta.bodyHtml = bodyHtml;
   if (ov) {
     if (ov.title) meta.title = String(ov.title);
     if (ov.description) meta.description = String(ov.description);
@@ -240,46 +288,61 @@ function inject(html: string, m: Meta): string {
     .filter(Boolean)
     .join("\n    ");
 
-  let out = html.replace(managed, "");
-  out = out.includes("</head>") ? out.replace("</head>", `    ${block}\n  </head>`) : out;
-  // Real page content for crawlers that don't run JS. It goes INSIDE #root:
-  // rendering bots (Googlebot) replace it with the live app; non-JS bots read
-  // it as the page body. Never shown to humans — they skip this middleware.
+  // Replacer functions, not strings: page text can contain "$&"-style patterns.
+  let out = html.replace(managed, "").replace("</head>", () => `    ${block}\n  </head>`);
+  // Real page content for anyone who doesn't run JS. It goes INSIDE #root, where
+  // the live app replaces it. The <noscript> homepage summary would then be a
+  // second <h1> about something else, so it goes.
   if (m.bodyHtml) {
-    out = out.replace(/<div id="root">\s*<\/div>/, `<div id="root">${m.bodyHtml}</div>`);
+    out = out
+      .replace(/<div id="root">\s*<\/div>/, () => `<div id="root">${m.bodyHtml}</div>`)
+      .replace(/<noscript>[\s\S]*?<\/noscript>/, "");
   }
   return out;
+}
+
+/** Consent cookies to send along with the page: the rule for where this visitor
+ * is, so the banner and tags don't wait for a lookup, and their saved answer,
+ * renewed. */
+function consentCookies(request: Request, host: string): [string, string][] {
+  const sent = request.headers.get("cookie") || "";
+  const country = request.headers.get("x-vercel-ip-country") || "";
+  const region = `${REGION_COOKIE}=${OPT_OUT_COUNTRIES.includes(country) ? "opt-out" : "opt-in"}`;
+  return [sent.includes(region) ? null : `${region}; Max-Age=2592000`, renewedConsent(sent)]
+    .filter((c) => c !== null)
+    .map((c) => ["set-cookie", `${c}; Path=/; SameSite=Lax; Secure${sharedDomain(host)}`]);
 }
 
 export default async function middleware(request: Request) {
   // Our own fetch of index.html below re-enters the edge — bail immediately.
   if (request.headers.get(LOOP_HEADER)) return next();
 
-  const ua = request.headers.get("user-agent") || "";
-  if (!BOTS.test(ua)) return next();
+  const url = new URL(request.url);
+  const pathname = url.pathname.replace(/\/+$/, "") || "/";
+  const isBot = BOTS.test(request.headers.get("user-agent") || "");
+  const isLegal = pathname in LEGAL_DOCS;
+  const cookies = consentCookies(request, url.hostname);
+  if (!isBot && !isLegal) return next({ headers: cookies });
 
   try {
-    const url = new URL(request.url);
     const [shell, meta] = await Promise.all([
       fetch(new URL("/index.html", url.origin), {
         headers: { [LOOP_HEADER]: "1" },
         signal: AbortSignal.timeout(3000),
       }).then((r) => (r.ok ? r.text() : "")),
-      resolveMeta(url.pathname),
+      resolveMeta(pathname),
     ]);
-    if (!shell) return next();
+    if (!shell) return next({ headers: cookies });
 
-    return new Response(inject(shell, meta), {
-      status: 200,
-      headers: {
-        "content-type": "text/html; charset=utf-8",
-        // Bot-specific body: keep it out of any shared cache.
-        "cache-control": "no-store",
-        vary: "user-agent",
-        "x-airea-prerendered": "1",
-      },
-    });
+    const headers = new Headers(cookies);
+    headers.set("content-type", "text/html; charset=utf-8");
+    // Never for shared caches: the cookies are the visitor's own, and outside the
+    // legal pages the body is bot-specific too.
+    headers.set("cache-control", isLegal ? "private, max-age=0, must-revalidate" : "no-store");
+    if (!isLegal) headers.set("vary", "user-agent");
+    headers.set("x-airea-prerendered", "1");
+    return new Response(inject(shell, meta), { status: 200, headers });
   } catch {
-    return next(); // never let a preview break the page
+    return next({ headers: cookies }); // never let a preview break the page
   }
 }

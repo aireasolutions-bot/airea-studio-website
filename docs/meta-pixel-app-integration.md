@@ -44,6 +44,45 @@ moment the app starts firing events — no cross-domain plumbing required.
 
 ---
 
+## Cookie consent — check this before loading any tag
+
+*Added Dec 22, 2026.* `aireastudio.ai` now asks visitors about cookies, and tags
+only load if they're allowed to. The app loads the same Meta Pixel and GTM
+container, so it should follow the same answer. Both cookies are set on
+`.aireastudio.ai`, so the app can already read them:
+
+| Cookie | Value | Meaning |
+|---|---|---|
+| `airea_consent` | `{"v":1,"analytics":true,"marketing":false,"at":1798000000}` (URL-encoded) | What the visitor chose. Missing = hasn't answered. |
+| `airea_region` | `opt-out` or `opt-in` | What applies until they answer: tracking may run (US), or must wait (everywhere else). |
+
+```js
+// Same rule as src/lib/consent.ts in aireastudio-site.
+function readCookie(name) {
+  const hit = document.cookie.split("; ").find((c) => c.startsWith(name + "="));
+  return hit ? decodeURIComponent(hit.slice(name.length + 1)) : null;
+}
+
+export function consent() {
+  try {
+    const saved = JSON.parse(readCookie("airea_consent") || "null");
+    if (saved?.v === 1) return { analytics: saved.analytics === true, marketing: saved.marketing === true };
+  } catch { /* unreadable: treat as unanswered */ }
+  const allowed = readCookie("airea_region") === "opt-out";
+  return { analytics: allowed, marketing: allowed && navigator.globalPrivacyControl !== true };
+}
+```
+
+- **Meta Pixel** (Step 1): load it only if `consent().marketing`.
+- **GTM:** load it if either is true. The Meta and ad scripts inside the container
+  don't check consent themselves, so before loading it, push the same consent
+  commands and `gtm.blocklist` that `tellGoogle()` does in `src/lib/tracking.ts`.
+- **Someone who opens the app without visiting the site first** has neither
+  cookie, so this returns "no" for both. To count those people, the app needs its
+  own banner that writes `airea_consent` in the same format.
+
+---
+
 ## Step 1 — Base pixel
 
 **File:** `index.html` — paste immediately before `</head>`.

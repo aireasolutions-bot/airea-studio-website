@@ -6,10 +6,11 @@
  * out to every pixel that happens to be loaded — Meta, GA4, TikTok, LinkedIn,
  * Pinterest — using each platform's own event name.
  *
- * If tracking is off (admin, previews, localhost, or no tags enabled) the
- * globals simply don't exist and every call is a silent no-op. Nothing here
- * can throw, and nothing blocks navigation.
+ * If tracking is off (admin, previews, localhost, no tags enabled, or the
+ * visitor hasn't allowed it) events are never sent. Nothing here can throw, and
+ * nothing blocks navigation.
  */
+import { whenTagsReady } from "./tracking";
 
 type Params = Record<string, unknown>;
 
@@ -51,17 +52,24 @@ function isRepeat(key: string): boolean {
 
 export function track(event: ConversionEvent, params: Params = {}): void {
   if (typeof window === "undefined") return;
-  if (isRepeat(`${event}|${params.content_name ?? ""}|${window.location.pathname}`)) return;
+  const path = window.location.pathname;
+  if (isRepeat(`${event}|${params.content_name ?? ""}|${path}`)) return;
   const id = eventId();
-  try {
-    // Meta — the 4th arg is what lets CAPI dedupe against this same event.
-    window.fbq?.("track", event, params, { eventID: id });
-    window.gtag?.("event", GA4[event], params);
-    window.ttq?.track?.(event, params);
-    window.pintrk?.("track", event.toLowerCase(), params);
-  } catch {
-    /* a pixel misbehaving must never break the page */
-  }
+  // Tags load a moment after the page does, or later still if the visitor hasn't
+  // answered the cookie banner. Without the wait, someone landing straight on
+  // Pricing from an ad was never counted as having viewed it.
+  whenTagsReady(() => {
+    if (window.location.pathname !== path) return; // they've moved on
+    try {
+      // Meta — the 4th arg is what lets CAPI dedupe against this same event.
+      window.fbq?.("track", event, params, { eventID: id });
+      window.gtag?.("event", GA4[event], params);
+      window.ttq?.track?.(event, params);
+      window.pintrk?.("track", event.toLowerCase(), params);
+    } catch {
+      /* a pixel misbehaving must never break the page */
+    }
+  });
 }
 
 /** Fired when someone heads off to create an account (our main conversion). */

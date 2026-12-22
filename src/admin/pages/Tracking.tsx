@@ -221,7 +221,7 @@ export function Tracking() {
           <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-ink-3">Analytics &amp; pixels</p>
           <h1 className="mt-1 font-display text-[clamp(26px,3.4vw,38px)] tracking-tight text-ink">Tracking</h1>
           <p className="mt-1 text-[14px] text-ink-2">
-            Add any pixel or analytics tag with one field — no code, no deploy. Toggling a tag is live on the next page load.
+            Add any pixel or analytics tag with one field — no code, no deploy. Toggling a tag is live on the next page load, for visitors whose cookie choice allows it.
           </p>
         </div>
         <div className="flex rounded-full border border-line bg-white p-1">
@@ -444,7 +444,7 @@ export function Tracking() {
             </div>
             <h2 className="mt-4 font-display text-xl text-ink">Turn on {confirming.label}?</h2>
             <p className="mt-2 text-[14px] text-ink-2">
-              It starts loading for <strong>every visitor</strong> of the live site from their next page load. You can switch it off here anytime.
+              It starts loading on the <strong>live site</strong> from the next page load, for every visitor whose cookie choice allows it. You can switch it off here anytime.
             </p>
             <div className="mt-5 flex justify-end gap-2">
               <button onClick={() => setConfirming(null)} className="rounded-full border border-line-2 px-4 py-2 text-[13.5px] font-semibold text-ink hover:border-ink-3">

@@ -54,7 +54,7 @@ const COLS = [
   },
 ];
 
-export function Footer() {
+export function Footer({ onCookiePreferences }: { onCookiePreferences: () => void }) {
   const c = useC();
   const editing = isEdit();
 
@@ -133,6 +133,9 @@ export function Footer() {
               {c("global.footer.copyright", "AIREA Studio. All rights reserved.")}
             </span>
           </span>
+          <button type="button" onClick={onCookiePreferences} className="py-1 transition-colors hover:text-blue">
+            Cookie preferences
+          </button>
           <span className="font-mono tracking-wide" {...editable("global.footer.tagline")}>
             {c("global.footer.tagline", "Built for teams that move fast.")}
           </span>

@@ -61,6 +61,9 @@ export default {
         spring: "cubic-bezier(.34,1.56,.64,1)",
       },
       keyframes: {
+        rise: {
+          from: { opacity: "0", transform: "translateY(12px)" },
+        },
         "float-y": {
           "0%,100%": { transform: "translateY(0)" },
           "50%": { transform: "translateY(-12px)" },
@@ -80,6 +83,7 @@ export default {
         },
       },
       animation: {
+        rise: "rise 0.4s cubic-bezier(.22,.61,.36,1)",
         "float-y": "float-y 6s ease-in-out infinite",
         "pulse-ring": "pulse-ring 2.4s ease-out infinite",
         shimmer: "shimmer 2.5s linear infinite",

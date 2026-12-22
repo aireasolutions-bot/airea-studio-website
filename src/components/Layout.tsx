@@ -1,13 +1,15 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { Nav } from "./Nav";
 import { Footer } from "./Footer";
+import { CookieConsent } from "./CookieConsent";
 import { SaleBanner } from "@/components/SaleBanner";
 import { useSmoothScroll } from "@/hooks/useSmoothScroll";
 
 export function Layout({ children }: { children: ReactNode }) {
   useSmoothScroll();
   const { pathname } = useLocation();
+  const [cookiePrefs, setCookiePrefs] = useState(false);
 
   useEffect(() => {
     const lenis = (window as unknown as { lenis?: { scrollTo: (t: number, o?: object) => void } })
@@ -18,6 +20,8 @@ export function Layout({ children }: { children: ReactNode }) {
 
   return (
     <>
+      {/* First in the page so keyboard and screen-reader users reach it first. */}
+      <CookieConsent open={cookiePrefs} onClose={() => setCookiePrefs(false)} />
       <Nav />
       <main>
         <div className="wrap pb-3 pt-[76px] lg:hidden">
@@ -25,7 +29,7 @@ export function Layout({ children }: { children: ReactNode }) {
         </div>
         {children}
       </main>
-      <Footer />
+      <Footer onCookiePreferences={() => setCookiePrefs(true)} />
     </>
   );
 }

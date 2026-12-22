@@ -70,14 +70,14 @@ export const PAGE_SEO: Record<string, PageSeo> = {
     changefreq: "monthly",
   },
   "/privacy-policy": {
-    title: "Privacy Policy — AIREA Studio",
+    title: "Privacy Policy | AIREA Studio",
     description:
       "Read the AIREA Studio Privacy Policy to learn how we collect, use, share, and protect information across our website, product, and related services.",
     priority: 0.4,
     changefreq: "monthly",
   },
   "/terms-of-service": {
-    title: "Terms of Service — AIREA Studio",
+    title: "Terms of Service | AIREA Studio",
     description:
       "Read the AIREA Studio Terms of Service for the legal terms governing access to and use of the AIREA Studio platform and services.",
     priority: 0.4,
